@@ -1,0 +1,6 @@
+{
+  "name": "VectorLab — AI-Native UI Design & Code Studio",
+  "description": "Open-source AI-native UI design studio with an infinite vector canvas, flexbox auto-layout, interactive prototyping, React/Tailwind code export, and VectorLab Make AI component generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

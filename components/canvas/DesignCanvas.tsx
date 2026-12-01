@@ -1,0 +1,532 @@
+'use client';
+
+import React, { useState, useRef, useEffect } from 'react';
+import { VectorNode, ToolType, CommentPin } from '@/types/vectorlab';
+import { NodeRenderer } from './NodeRenderer';
+import { MessageSquare, Send, Check } from 'lucide-react';
+
+interface DesignCanvasProps {
+  nodes: VectorNode[];
+  selectedNodeIds: string[];
+  activeTool: ToolType;
+  zoom: number;
+  setZoom: React.Dispatch<React.SetStateAction<number>>;
+  onSelectNode: (nodeId: string, isShiftPressed: boolean) => void;
+  onClearSelection: () => void;
+  onUpdateNode: (nodeId: string, updates: Partial<VectorNode>) => void;
+  onAddNode: (node: VectorNode) => void;
+  editingTextId: string | null;
+  setEditingTextId: (id: string | null) => void;
+  comments: CommentPin[];
+  onAddComment: (comment: CommentPin) => void;
+  gridVisible: boolean;
+}
+
+export const DesignCanvas: React.FC<DesignCanvasProps> = ({
+  nodes,
+  selectedNodeIds,
+  activeTool,
+  zoom,
+  setZoom,
+  onSelectNode,
+  onClearSelection,
+  onUpdateNode,
+  onAddNode,
+  editingTextId,
+  setEditingTextId,
+  comments,
+  onAddComment,
+  gridVisible,
+}) => {
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [panStart, setPanStart] = useState({ x: 0, y: 0 });
+
+  // Node Dragging State
+  const [isDraggingNode, setIsDraggingNode] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [initialNodePos, setInitialNodePos] = useState<Record<string, { x: number; y: number }>>({});
+
+  // Node Resizing State
+  const [isResizingNode, setIsResizingNode] = useState(false);
+  const [resizingNodeId, setResizingNodeId] = useState<string | null>(null);
+  const [resizingHandle, setResizingHandle] = useState<string | null>(null);
+  const [resizeStartPos, setResizeStartPos] = useState({ x: 0, y: 0 });
+  const [initialNodeRect, setInitialNodeRect] = useState<{ x: number; y: number; width: number; height: number }>({
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+  });
+
+  // Drawing Shape State
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [drawStart, setDrawStart] = useState({ x: 0, y: 0 });
+  const [currentDrawRect, setCurrentDrawRect] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  // Active Comment Input
+  const [commentInputPos, setCommentInputPos] = useState<{ x: number; y: number } | null>(null);
+  const [newCommentText, setNewCommentText] = useState('');
+
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Native wheel zoom & pan listener
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheelNative = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const zoomFactor = e.deltaY < 0 ? 1.08 : 0.92;
+        setZoom((z) => Math.min(5, Math.max(0.1, z * zoomFactor)));
+      } else {
+        setPan((prev) => ({
+          x: prev.x - e.deltaX,
+          y: prev.y - e.deltaY,
+        }));
+      }
+    };
+
+    container.addEventListener('wheel', handleWheelNative, { passive: false });
+    return () => {
+      container.removeEventListener('wheel', handleWheelNative);
+    };
+  }, [setZoom]);
+
+  // Handle Mouse Down on Node
+  const handleMouseDownNode = (nodeId: string, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if (activeTool === 'HAND') return;
+
+    // Selection
+    let newSelectedIds = selectedNodeIds;
+    if (e.shiftKey) {
+      onSelectNode(nodeId, true);
+      newSelectedIds = selectedNodeIds.includes(nodeId)
+        ? selectedNodeIds.filter((id) => id !== nodeId)
+        : [...selectedNodeIds, nodeId];
+    } else {
+      if (!selectedNodeIds.includes(nodeId)) {
+        onSelectNode(nodeId, false);
+        newSelectedIds = [nodeId];
+      }
+    }
+
+    // Prepare Dragging
+    if (activeTool === 'SELECT' && newSelectedIds.length > 0) {
+      setIsDraggingNode(true);
+      setDragStart({ x: e.clientX, y: e.clientY });
+
+      const initialPos: Record<string, { x: number; y: number }> = {};
+      const findPositions = (list: VectorNode[]) => {
+        list.forEach((n) => {
+          if (newSelectedIds.includes(n.id)) {
+            initialPos[n.id] = { x: n.x, y: n.y };
+          }
+          if (n.children) findPositions(n.children);
+        });
+      };
+      findPositions(nodes);
+      setInitialNodePos(initialPos);
+    }
+  };
+
+  // Handle Mouse Down on Resize Handle
+  const handleMouseDownResize = (nodeId: string, handle: string, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    const findNode = (list: VectorNode[]): VectorNode | undefined => {
+      for (const n of list) {
+        if (n.id === nodeId) return n;
+        if (n.children) {
+          const res = findNode(n.children);
+          if (res) return res;
+        }
+      }
+    };
+
+    const targetNode = findNode(nodes);
+    if (!targetNode) return;
+
+    setIsResizingNode(true);
+    setResizingNodeId(nodeId);
+    setResizingHandle(handle);
+    setResizeStartPos({ x: e.clientX, y: e.clientY });
+    setInitialNodeRect({
+      x: targetNode.x,
+      y: targetNode.y,
+      width: targetNode.width || 100,
+      height: targetNode.height || 100,
+    });
+  };
+
+  // Canvas Mouse Down
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 1 || activeTool === 'HAND') {
+      setIsPanning(true);
+      setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+      return;
+    }
+
+    // Comment placement
+    if (activeTool === 'COMMENT') {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const canvasX = (e.clientX - rect.left - pan.x) / zoom;
+        const canvasY = (e.clientY - rect.top - pan.y) / zoom;
+        setCommentInputPos({ x: canvasX, y: canvasY });
+      }
+      return;
+    }
+
+    // Interactive Drawing tools (Frame, Rectangle, Ellipse)
+    if (['FRAME', 'RECTANGLE', 'ELLIPSE', 'TEXT'].includes(activeTool)) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const startX = (e.clientX - rect.left - pan.x) / zoom;
+        const startY = (e.clientY - rect.top - pan.y) / zoom;
+        setIsDrawing(true);
+        setDrawStart({ x: startX, y: startY });
+      }
+      return;
+    }
+
+    // Click background clears selection if select tool
+    if (activeTool === 'SELECT' && e.target === containerRef.current) {
+      onClearSelection();
+    }
+  };
+
+  // Canvas Mouse Move
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isPanning) {
+      setPan({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
+      return;
+    }
+
+    if (isDrawing && drawStart) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const currentX = (e.clientX - rect.left - pan.x) / zoom;
+        const currentY = (e.clientY - rect.top - pan.y) / zoom;
+
+        const x = Math.min(drawStart.x, currentX);
+        const y = Math.min(drawStart.y, currentY);
+        const width = Math.abs(currentX - drawStart.x);
+        const height = Math.abs(currentY - drawStart.y);
+
+        setCurrentDrawRect({ x, y, width, height });
+      }
+      return;
+    }
+
+    // Node Resizing
+    if (isResizingNode && resizingNodeId && resizingHandle) {
+      const dx = (e.clientX - resizeStartPos.x) / zoom;
+      const dy = (e.clientY - resizeStartPos.y) / zoom;
+
+      let newX = initialNodeRect.x;
+      let newY = initialNodeRect.y;
+      let newWidth = initialNodeRect.width;
+      let newHeight = initialNodeRect.height;
+
+      if (resizingHandle.includes('E')) {
+        newWidth = Math.max(20, Math.round(initialNodeRect.width + dx));
+      }
+      if (resizingHandle.includes('S')) {
+        newHeight = Math.max(20, Math.round(initialNodeRect.height + dy));
+      }
+      if (resizingHandle.includes('W')) {
+        const calcW = Math.max(20, Math.round(initialNodeRect.width - dx));
+        newX = Math.round(initialNodeRect.x + (initialNodeRect.width - calcW));
+        newWidth = calcW;
+      }
+      if (resizingHandle.includes('N')) {
+        const calcH = Math.max(20, Math.round(initialNodeRect.height - dy));
+        newY = Math.round(initialNodeRect.y + (initialNodeRect.height - calcH));
+        newHeight = calcH;
+      }
+
+      onUpdateNode(resizingNodeId, {
+        x: newX,
+        y: newY,
+        width: newWidth,
+        height: newHeight,
+      });
+      return;
+    }
+
+    // Node Dragging
+    if (isDraggingNode && selectedNodeIds.length > 0) {
+      const dx = (e.clientX - dragStart.x) / zoom;
+      const dy = (e.clientY - dragStart.y) / zoom;
+
+      selectedNodeIds.forEach((id) => {
+        const initial = initialNodePos[id];
+        if (initial) {
+          onUpdateNode(id, {
+            x: Math.round(initial.x + dx),
+            y: Math.round(initial.y + dy),
+          });
+        }
+      });
+    }
+  };
+
+  // Canvas Mouse Up
+  const handleMouseUp = () => {
+    setIsPanning(false);
+
+    if (isDrawing && currentDrawRect && currentDrawRect.width > 10) {
+      const id = `${activeTool.toLowerCase()}-${Date.now()}`;
+      const newNode: VectorNode = {
+        id,
+        name: `${activeTool} ${nodes.length + 1}`,
+        type: activeTool as any,
+        x: Math.round(currentDrawRect.x),
+        y: Math.round(currentDrawRect.y),
+        width: Math.round(currentDrawRect.width),
+        height: Math.round(currentDrawRect.height),
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fill:
+          activeTool === 'FRAME'
+            ? '#1e293b'
+            : activeTool === 'RECTANGLE'
+            ? '#3b82f6'
+            : activeTool === 'ELLIPSE'
+            ? '#8b5cf6'
+            : 'transparent',
+        cornerRadius: activeTool === 'FRAME' ? 12 : activeTool === 'RECTANGLE' ? 8 : 0,
+        textContent: activeTool === 'TEXT' ? 'Click to edit text...' : undefined,
+        color: activeTool === 'TEXT' ? '#ffffff' : undefined,
+        fontSize: activeTool === 'TEXT' ? 16 : undefined,
+      };
+
+      onAddNode(newNode);
+      setIsDrawing(false);
+      setCurrentDrawRect(null);
+    }
+
+    setIsDraggingNode(false);
+    setIsResizingNode(false);
+    setResizingNodeId(null);
+    setResizingHandle(null);
+  };
+
+  // HTML5 Drag & Drop from UI Kit Sidebar
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const presetJson = e.dataTransfer.getData('application/vectorlab-preset');
+    if (presetJson && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const dropX = Math.round((e.clientX - rect.left - pan.x) / zoom);
+      const dropY = Math.round((e.clientY - rect.top - pan.y) / zoom);
+
+      try {
+        const rawPreset: VectorNode = JSON.parse(presetJson);
+        const clonePreset = (node: VectorNode): VectorNode => ({
+          ...node,
+          id: `${node.type.toLowerCase()}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          children: node.children ? node.children.map(clonePreset) : undefined,
+        });
+
+        const newPreset = clonePreset(rawPreset);
+        newPreset.x = dropX;
+        newPreset.y = dropY;
+
+        onAddNode(newPreset);
+      } catch (err) {
+        console.error('Failed to parse dropped preset:', err);
+      }
+    }
+  };
+
+  // Submit new comment pin
+  const handleSendComment = () => {
+    if (!commentInputPos || !newCommentText.trim()) return;
+    onAddComment({
+      id: `comment-${Date.now()}`,
+      x: commentInputPos.x,
+      y: commentInputPos.y,
+      author: 'Design Lead',
+      avatar: 'https://picsum.photos/40/40',
+      text: newCommentText.trim(),
+      createdAt: 'Just now',
+      resolved: false,
+    });
+    setCommentInputPos(null);
+    setNewCommentText('');
+  };
+
+  // Collect prototype reactions for drawing animated arrows
+  const prototypeLinks: Array<{ fromNode: VectorNode; toNode: VectorNode }> = [];
+  nodes.forEach((n) => {
+    if (n.prototypeReaction?.targetNodeId) {
+      const target = nodes.find((tn) => tn.id === n.prototypeReaction?.targetNodeId);
+      if (target) {
+        prototypeLinks.push({ fromNode: n, toNode: target });
+      }
+    }
+  });
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      className={`relative flex-1 h-[calc(100vh-3rem)] overflow-hidden select-none bg-[#F3F4F6] ${
+        activeTool === 'HAND' || isPanning ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+      }`}
+    >
+      {/* Canvas Infinite Matrix Grid */}
+      {gridVisible && (
+        <div
+          className="absolute inset-0 pointer-events-none opacity-30"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle, #9ca3af 1px, transparent 1px), radial-gradient(circle, #9ca3af 1px, transparent 1px)',
+            backgroundSize: `${20 * zoom}px ${20 * zoom}px`,
+            backgroundPosition: `${pan.x}px ${pan.y}px`,
+          }}
+        />
+      )}
+
+      {/* Canvas Viewport Transformer */}
+      <div
+        className="absolute top-0 left-0 origin-top-left w-full h-full"
+        style={{
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+        }}
+      >
+        {/* Render Canvas Nodes */}
+        {nodes.map((node) => (
+          <NodeRenderer
+            key={node.id}
+            node={node}
+            selectedNodeIds={selectedNodeIds}
+            activeTool={activeTool}
+            zoom={zoom}
+            onSelectNode={onSelectNode}
+            onMouseDownNode={handleMouseDownNode}
+            onMouseDownResize={handleMouseDownResize}
+            onUpdateNodeText={(id, text) => onUpdateNode(id, { textContent: text })}
+            editingTextId={editingTextId}
+            setEditingTextId={setEditingTextId}
+          />
+        ))}
+
+        {/* Live Drawing Marquee Box */}
+        {isDrawing && currentDrawRect && (
+          <div
+            className="absolute border-2 border-blue-500 bg-blue-500/20 rounded pointer-events-none z-40"
+            style={{
+              left: `${currentDrawRect.x}px`,
+              top: `${currentDrawRect.y}px`,
+              width: `${currentDrawRect.width}px`,
+              height: `${currentDrawRect.height}px`,
+            }}
+          />
+        )}
+
+        {/* Prototype Connection Vector Arrows */}
+        <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible z-30">
+          <defs>
+            <marker
+              id="arrowhead"
+              markerWidth="10"
+              markerHeight="7"
+              refX="10"
+              refY="3.5"
+              orient="auto"
+            >
+              <polygon points="0 0, 10 3.5, 0 7" fill="#38bdf8" />
+            </marker>
+          </defs>
+          {prototypeLinks.map((link, idx) => {
+            const x1 = link.fromNode.x + link.fromNode.width;
+            const y1 = link.fromNode.y + link.fromNode.height / 2;
+            const x2 = link.toNode.x;
+            const y2 = link.toNode.y + link.toNode.height / 2;
+
+            const dx = Math.abs(x2 - x1) / 2;
+            const pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+            return (
+              <g key={idx}>
+                <path
+                  d={pathData}
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="3"
+                  strokeDasharray="6 4"
+                  markerEnd="url(#arrowhead)"
+                  className="animate-pulse"
+                />
+              </g>
+            );
+          })}
+        </svg>
+
+        {/* Render Comment Pins */}
+        {comments.map((comment) => (
+          <div
+            key={comment.id}
+            style={{ left: `${comment.x}px`, top: `${comment.y}px` }}
+            className="absolute z-50 transform -translate-x-1/2 -translate-y-1/2 group"
+          >
+            <div className="w-7 h-7 bg-purple-600 border-2 border-white rounded-full flex items-center justify-center text-white font-bold text-xs shadow-lg cursor-pointer">
+              <MessageSquare className="w-3.5 h-3.5" />
+            </div>
+
+            {/* Comment Popover */}
+            <div className="hidden group-hover:block absolute left-8 top-0 bg-white border border-gray-200 p-2.5 rounded-lg shadow-xl w-52 z-50 text-gray-800 text-xs">
+              <div className="font-semibold text-purple-600 text-[11px]">{comment.author}</div>
+              <div className="text-gray-700 my-1">{comment.text}</div>
+              <div className="text-[9px] text-gray-400">{comment.createdAt}</div>
+            </div>
+          </div>
+        ))}
+
+        {/* Comment Input Modal at Click Pos */}
+        {commentInputPos && (
+          <div
+            style={{ left: `${commentInputPos.x}px`, top: `${commentInputPos.y}px` }}
+            className="absolute z-50 bg-white border border-purple-500/80 p-2 rounded-xl shadow-2xl w-60 text-gray-800 flex gap-2 items-center transform -translate-x-1/2 -translate-y-1/2"
+          >
+            <input
+              type="text"
+              placeholder="Leave a design comment..."
+              value={newCommentText}
+              onChange={(e) => setNewCommentText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSendComment()}
+              autoFocus
+              className="bg-gray-50 border border-gray-200 text-xs px-2 py-1.5 rounded-md text-gray-800 outline-none w-full"
+            />
+            <button
+              onClick={handleSendComment}
+              className="bg-purple-600 hover:bg-purple-500 p-1.5 rounded-md text-white"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
