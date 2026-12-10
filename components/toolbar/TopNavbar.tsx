@@ -14,12 +14,15 @@ import {
   Undo2,
   Redo2,
   CheckCircle2,
+  Loader2,
+  AlertCircle,
   Grid,
 } from 'lucide-react';
 import { VectorDocument } from '@/types/vectorlab';
 
 interface TopNavbarProps {
   document: VectorDocument;
+  saveStatus: 'saved' | 'saving' | 'error';
   onUpdateDocumentName: (name: string) => void;
   zoom: number;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
@@ -36,6 +39,7 @@ interface TopNavbarProps {
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({
   document,
+  saveStatus,
   onUpdateDocumentName,
   zoom,
   setZoom,
@@ -94,8 +98,21 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             </button>
           )}
 
-          <span className="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-800/50 px-1.5 py-0.5 rounded flex items-center gap-1">
-            <CheckCircle2 className="w-2.5 h-2.5" /> Saved
+          <span
+            role="status"
+            title={saveStatus === 'error' ? 'Autosave failed. Export the document as JSON to keep a backup.' : undefined}
+            className={`text-[10px] px-1.5 py-0.5 rounded flex items-center gap-1 border ${
+              saveStatus === 'error'
+                ? 'text-rose-300 bg-rose-950/60 border-rose-800/50'
+                : saveStatus === 'saving'
+                ? 'text-amber-300 bg-amber-950/50 border-amber-800/50'
+                : 'text-emerald-400 bg-emerald-950/60 border-emerald-800/50'
+            }`}
+          >
+            {saveStatus === 'error' ? <AlertCircle className="w-2.5 h-2.5" /> :
+              saveStatus === 'saving' ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> :
+              <CheckCircle2 className="w-2.5 h-2.5" />}
+            {saveStatus === 'error' ? 'Save failed' : saveStatus === 'saving' ? 'Saving…' : 'Saved'}
           </span>
         </div>
 
