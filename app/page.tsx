@@ -77,30 +77,30 @@ export default function VectorLabPage() {
     doc.pages.find((p) => p.id === doc.activePageId) || doc.pages[0];
 
   // Commit changes to history stack for Undo/Redo
-  const commitDocState = (newDoc: VectorDocument) => {
+  const commitDocState = useCallback((newDoc: VectorDocument) => {
     const updatedHistory = history.slice(0, historyIdx + 1);
     updatedHistory.push(newDoc);
     setHistory(updatedHistory);
     setHistoryIdx(updatedHistory.length - 1);
     docRef.current = newDoc;
     setDoc(newDoc);
-  };
+  }, [history, historyIdx]);
 
-  const handleUndo = () => {
+  const handleUndo = useCallback(() => {
     if (historyIdx > 0) {
       setHistoryIdx(historyIdx - 1);
       docRef.current = history[historyIdx - 1];
       setDoc(history[historyIdx - 1]);
     }
-  };
+  }, [historyIdx, history]);
 
-  const handleRedo = () => {
+  const handleRedo = useCallback(() => {
     if (historyIdx < history.length - 1) {
       setHistoryIdx(historyIdx + 1);
       docRef.current = history[historyIdx + 1];
       setDoc(history[historyIdx + 1]);
     }
-  };
+  }, [historyIdx, history]);
 
   // Node Selection Handlers
   const handleSelectNode = (nodeId: string, isShiftPressed: boolean) => {
@@ -202,6 +202,22 @@ export default function VectorLabPage() {
     setSelectedNodeIds((prev) => prev.filter((id) => id !== nodeId));
   };
 
+  const handleDeleteSelection = useCallback(() => {
+    if (selectedNodeIds.length === 0) return;
+    const selectedIds = new Set(selectedNodeIds);
+    const removeSelectedNodes = (nodes: VectorNode[]): VectorNode[] =>
+      nodes.filter((node) => !selectedIds.has(node.id)).map((node) => ({
+        ...node,
+        children: node.children ? removeSelectedNodes(node.children) : undefined,
+      }));
+    const pages = doc.pages.map((page) => page.id === activePage.id
+      ? { ...page, children: removeSelectedNodes(page.children) }
+      : page
+    );
+    commitDocState({ ...doc, pages, updatedAt: new Date().toISOString() });
+    setSelectedNodeIds([]);
+  }, [selectedNodeIds, doc, activePage.id, commitDocState]);
+
   // Duplicate Node
   const handleDuplicateNode = (nodeId: string) => {
     const findAndDuplicate = (nodes: VectorNode[]): VectorNode[] => {
@@ -297,7 +313,10 @@ export default function VectorLabPage() {
       }
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        selectedNodeIds.forEach((id) => handleDeleteNode(id));
+        if (selectedNodeIds.length > 0) {
+          e.preventDefault();
+          handleDeleteSelection();
+        }
       }
 
       if (e.key.toLowerCase() === 'v') setActiveTool('SELECT');
@@ -318,7 +337,7 @@ export default function VectorLabPage() {
     isMakeAIOpen,
     isPrototypeOpen,
     isExportOpen,
-    handleDeleteNode,
+    handleDeleteSelection,
     handleUndo,
     handleRedo,
   ]);
