@@ -344,6 +344,7 @@ export default function VectorLabPage() {
             zoom={zoom}
             setZoom={setZoom}
             onSelectNode={handleSelectNode}
+            onSelectNodes={setSelectedNodeIds}
             onClearSelection={handleClearSelection}
             onUpdateNode={handleUpdateNode}
             onMoveNodes={handleMoveNodes}
