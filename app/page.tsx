@@ -130,6 +130,17 @@ export default function VectorLabPage() {
     commitDocState({ ...doc, pages: newPages, updatedAt: new Date().toISOString() });
   };
 
+  const handleMoveNodes = (updates: Record<string, Partial<VectorNode>>) => {
+    const updatedChildren = Object.entries(updates).reduce(
+      (children, [nodeId, position]) => updateNodeInTree(children, nodeId, position),
+      activePage.children
+    );
+    const newPages = doc.pages.map((page) =>
+      page.id === activePage.id ? { ...page, children: updatedChildren } : page
+    );
+    commitDocState({ ...doc, pages: newPages, updatedAt: new Date().toISOString() });
+  };
+
   // Add new Node
   const handleAddNode = (newNode: VectorNode) => {
     const updatedChildren = [...activePage.children, newNode];
@@ -326,6 +337,7 @@ export default function VectorLabPage() {
             onSelectNode={handleSelectNode}
             onClearSelection={handleClearSelection}
             onUpdateNode={handleUpdateNode}
+            onMoveNodes={handleMoveNodes}
             onAddNode={handleAddNode}
             editingTextId={editingTextId}
             setEditingTextId={setEditingTextId}
