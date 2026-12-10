@@ -415,6 +415,7 @@ export default function VectorLabPage() {
             comments={comments}
             onAddComment={(c) => setComments((prev) => [...prev, c])}
             gridVisible={gridVisible}
+            keyboardShortcutsEnabled={!isMakeAIOpen && !isPrototypeOpen && !isExportOpen}
           />
         </div>
 
