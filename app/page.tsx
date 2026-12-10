@@ -12,6 +12,12 @@ import { VectorMakeModal } from '@/components/ai/VectorMakeModal';
 import { PrototypeModal } from '@/components/prototype/PrototypeModal';
 import { ExportModal } from '@/components/modals/ExportModal';
 
+const findNodesByIds = (nodes: VectorNode[], ids: string[]): VectorNode[] =>
+  nodes.flatMap((node) => [
+    ...(ids.includes(node.id) ? [node] : []),
+    ...(node.children ? findNodesByIds(node.children, ids) : []),
+  ]);
+
 export default function VectorLabPage() {
   // VectorLab Document State
   const [doc, setDoc] = useState<VectorDocument>(INITIAL_DOCUMENT);
@@ -204,7 +210,7 @@ export default function VectorLabPage() {
   const handleAlignNodes = (alignment: 'LEFT' | 'CENTER' | 'RIGHT' | 'TOP' | 'MIDDLE' | 'BOTTOM') => {
     if (selectedNodeIds.length === 0) return;
 
-    const selectedNodesList = activePage.children.filter((n) => selectedNodeIds.includes(n.id));
+    const selectedNodesList = findNodesByIds(activePage.children, selectedNodeIds);
     if (selectedNodesList.length === 0) return;
 
     let targetValue = 0;
@@ -230,7 +236,10 @@ export default function VectorLabPage() {
       updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { y: middle - n.height / 2 }]));
     }
     if (!Object.keys(updatesById).length) return;
-    const updatedChildren = activePage.children.map((node) => updatesById[node.id] ? { ...node, ...updatesById[node.id] } : node);
+    const updatedChildren = Object.entries(updatesById).reduce(
+      (children, [nodeId, updates]) => updateNodeInTree(children, nodeId, updates),
+      activePage.children
+    );
     const pages = doc.pages.map((page) => page.id === activePage.id ? { ...page, children: updatedChildren } : page);
     commitDocState({ ...doc, pages, updatedAt: new Date().toISOString() });
   };
@@ -279,7 +288,7 @@ export default function VectorLabPage() {
   }, [selectedNodeIds, historyIdx, history]);
 
   // Selected Nodes List
-  const selectedNodes = activePage.children.filter((n) => selectedNodeIds.includes(n.id));
+  const selectedNodes = findNodesByIds(activePage.children, selectedNodeIds);
   const allFrames = activePage.children.filter((n) => n.type === 'FRAME');
 
   return (
