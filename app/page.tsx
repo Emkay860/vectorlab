@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { VectorDocument, VectorNode, ToolType, CommentPin } from '@/types/vectorlab';
 import { INITIAL_DOCUMENT } from '@/lib/default-document';
 import { TopNavbar } from '@/components/toolbar/TopNavbar';
@@ -21,6 +21,7 @@ const findNodesByIds = (nodes: VectorNode[], ids: string[]): VectorNode[] =>
 export default function VectorLabPage() {
   // VectorLab Document State
   const [doc, setDoc] = useState<VectorDocument>(INITIAL_DOCUMENT);
+  const docRef = useRef(doc);
   const [history, setHistory] = useState<VectorDocument[]>([INITIAL_DOCUMENT]);
   const [historyIdx, setHistoryIdx] = useState<number>(0);
 
@@ -43,6 +44,7 @@ export default function VectorLabPage() {
           if (parsed && Array.isArray(parsed.pages) && parsed.pages.length > 0 &&
               parsed.pages.some((page) => page.id === parsed.activePageId)) {
             setDoc(parsed);
+            docRef.current = parsed;
             setHistory([parsed]);
             setHistoryIdx(0);
           }
@@ -80,12 +82,14 @@ export default function VectorLabPage() {
     updatedHistory.push(newDoc);
     setHistory(updatedHistory);
     setHistoryIdx(updatedHistory.length - 1);
+    docRef.current = newDoc;
     setDoc(newDoc);
   };
 
   const handleUndo = () => {
     if (historyIdx > 0) {
       setHistoryIdx(historyIdx - 1);
+      docRef.current = history[historyIdx - 1];
       setDoc(history[historyIdx - 1]);
     }
   };
@@ -93,6 +97,7 @@ export default function VectorLabPage() {
   const handleRedo = () => {
     if (historyIdx < history.length - 1) {
       setHistoryIdx(historyIdx + 1);
+      docRef.current = history[historyIdx + 1];
       setDoc(history[historyIdx + 1]);
     }
   };
@@ -136,15 +141,35 @@ export default function VectorLabPage() {
     commitDocState({ ...doc, pages: newPages, updatedAt: new Date().toISOString() });
   };
 
-  const handleMoveNodes = (updates: Record<string, Partial<VectorNode>>) => {
+  const handlePreviewUpdateNode = (nodeId: string, updates: Partial<VectorNode>) => {
+    const current = docRef.current;
+    const page = current.pages.find((item) => item.id === activePage.id);
+    if (!page) return;
+    const updatedChildren = updateNodeInTree(page.children, nodeId, updates);
+    const nextDoc = {
+      ...current,
+      pages: current.pages.map((item) => item.id === page.id ? { ...item, children: updatedChildren } : item),
+      updatedAt: new Date().toISOString(),
+    };
+    docRef.current = nextDoc;
+    setDoc(nextDoc);
+  };
+
+  const handlePreviewMoveNodes = (updates: Record<string, Partial<VectorNode>>) => {
+    const current = docRef.current;
+    const page = current.pages.find((item) => item.id === activePage.id);
+    if (!page) return;
     const updatedChildren = Object.entries(updates).reduce(
       (children, [nodeId, position]) => updateNodeInTree(children, nodeId, position),
-      activePage.children
+      page.children
     );
-    const newPages = doc.pages.map((page) =>
-      page.id === activePage.id ? { ...page, children: updatedChildren } : page
-    );
-    commitDocState({ ...doc, pages: newPages, updatedAt: new Date().toISOString() });
+    const nextDoc = {
+      ...current,
+      pages: current.pages.map((item) => item.id === page.id ? { ...item, children: updatedChildren } : item),
+      updatedAt: new Date().toISOString(),
+    };
+    docRef.current = nextDoc;
+    setDoc(nextDoc);
   };
 
   // Add new Node
@@ -321,7 +346,11 @@ export default function VectorLabPage() {
           onDeleteNode={handleDeleteNode}
           onDuplicateNode={handleDuplicateNode}
           onAddPresetNode={handleAddNode}
-          onChangePage={(pageId) => setDoc({ ...doc, activePageId: pageId })}
+          onChangePage={(pageId) => {
+            const nextDoc = { ...docRef.current, activePageId: pageId };
+            docRef.current = nextDoc;
+            setDoc(nextDoc);
+          }}
           onAddPage={(pageName) => {
             const newPage = { id: `page-${Date.now()}`, name: pageName, children: [] };
             commitDocState({ ...doc, pages: [...doc.pages, newPage], activePageId: newPage.id });
@@ -347,7 +376,9 @@ export default function VectorLabPage() {
             onSelectNodes={setSelectedNodeIds}
             onClearSelection={handleClearSelection}
             onUpdateNode={handleUpdateNode}
-            onMoveNodes={handleMoveNodes}
+            onMoveNodes={handlePreviewMoveNodes}
+            onPreviewUpdateNode={handlePreviewUpdateNode}
+            onCommitGeometry={() => commitDocState(docRef.current)}
             onAddNode={handleAddNode}
             editingTextId={editingTextId}
             setEditingTextId={setEditingTextId}

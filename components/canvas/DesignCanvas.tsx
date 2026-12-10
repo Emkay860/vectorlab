@@ -16,6 +16,8 @@ interface DesignCanvasProps {
   onClearSelection: () => void;
   onUpdateNode: (nodeId: string, updates: Partial<VectorNode>) => void;
   onMoveNodes: (updates: Record<string, Partial<VectorNode>>) => void;
+  onPreviewUpdateNode: (nodeId: string, updates: Partial<VectorNode>) => void;
+  onCommitGeometry: () => void;
   onAddNode: (node: VectorNode) => void;
   editingTextId: string | null;
   setEditingTextId: (id: string | null) => void;
@@ -35,6 +37,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   onClearSelection,
   onUpdateNode,
   onMoveNodes,
+  onPreviewUpdateNode,
+  onCommitGeometry,
   onAddNode,
   editingTextId,
   setEditingTextId,
@@ -52,6 +56,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   const [initialNodePos, setInitialNodePos] = useState<Record<string, { x: number; y: number }>>({});
   const dragNodeIdsRef = useRef<string[]>([]);
   const dragAbsolutePositionIdsRef = useRef<string[]>([]);
+  const geometryChangedRef = useRef(false);
 
   // Node Resizing State
   const [isResizingNode, setIsResizingNode] = useState(false);
@@ -135,6 +140,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
         containerRef.current.setPointerCapture(e.pointerId);
       }
       setIsDraggingNode(true);
+      geometryChangedRef.current = false;
       setDragStart({ x: e.clientX, y: e.clientY });
       const initialPos: Record<string, { x: number; y: number }> = {};
       const absolutePositionIds: string[] = [];
@@ -183,6 +189,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
     if (!targetNode) return;
 
     setIsResizingNode(true);
+    geometryChangedRef.current = false;
     setResizingNodeId(nodeId);
     setResizingHandle(handle);
     setResizeStartPos({ x: e.clientX, y: e.clientY });
@@ -327,12 +334,16 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
         newHeight = calcH;
       }
 
-      onUpdateNode(resizingNodeId, {
-        x: newX,
-        y: newY,
-        width: newWidth,
-        height: newHeight,
-      });
+      if (newX !== initialNodeRect.x || newY !== initialNodeRect.y ||
+          newWidth !== initialNodeRect.width || newHeight !== initialNodeRect.height) {
+        geometryChangedRef.current = true;
+        onPreviewUpdateNode(resizingNodeId, {
+          x: newX,
+          y: newY,
+          width: newWidth,
+          height: newHeight,
+        });
+      }
       return;
     }
 
@@ -354,13 +365,19 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
           }
         }
       });
-      if (Object.keys(positions).length > 0) onMoveNodes(positions);
+      if (Object.keys(positions).length > 0) {
+        geometryChangedRef.current = true;
+        onMoveNodes(positions);
+      }
     }
   };
 
   // Canvas Pointer Up
   const handlePointerUp = (e: React.PointerEvent) => {
     setIsPanning(false);
+
+    if (geometryChangedRef.current) onCommitGeometry();
+    geometryChangedRef.current = false;
 
     if (isSelectingMarquee && marqueeStartRef.current) {
       const rect = containerRef.current?.getBoundingClientRect();
