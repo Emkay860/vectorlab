@@ -4,12 +4,14 @@ import React, { useState } from 'react';
 import { X, Download, Copy, Check, FileCode, Image as ImageIcon, FileText } from 'lucide-react';
 import { VectorNode, VectorDocument } from '@/types/vectorlab';
 import { nodeToSVG, nodeToTailwindReact } from '@/lib/code-generator';
+import { toPng } from 'html-to-image';
 
 interface ExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   document: VectorDocument;
   selectedNode: VectorNode | null;
+  onImportDocument: (document: VectorDocument) => void;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -17,8 +19,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   document,
   selectedNode,
+  onImportDocument,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   if (!isOpen) return null;
 
@@ -33,7 +37,41 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     a.href = url;
     a.download = `${targetNode.name || 'vectorlab-export'}.svg`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadPNG = async () => {
+    if (!targetNode) return;
+    setExportError('');
+    const element = window.document.getElementById(`node-${targetNode.id}`);
+    if (!element) { setExportError('Select a visible layer to export as PNG.'); return; }
+    try {
+      const dataUrl = await toPng(element, { pixelRatio: 2, cacheBust: true });
+      const a = window.document.createElement('a');
+      a.href = dataUrl;
+      a.download = `${targetNode.name || 'vectorlab-export'}.png`;
+      a.click();
+    } catch {
+      setExportError('PNG export failed. Check that images used by this layer allow export.');
+    }
+  };
+
+  const handleImportJSON = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as VectorDocument;
+      if (!parsed || typeof parsed.name !== 'string' || !Array.isArray(parsed.pages) || !parsed.pages.length ||
+          !parsed.pages.every((page) => typeof page.id === 'string' && typeof page.name === 'string' && Array.isArray(page.children)) ||
+          !parsed.pages.some((page) => page.id === parsed.activePageId)) {
+        throw new Error('This file is not a valid VectorLab document.');
+      }
+      onImportDocument(parsed);
+      onClose();
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Could not read this VectorLab document.');
+    }
   };
 
   const handleDownloadJSON = () => {
@@ -75,6 +113,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             Exporting asset for: <strong className="text-gray-900">{targetNode?.name || 'Whole Canvas'}</strong>
           </p>
 
+          {exportError && <p role="alert" className="text-xs text-red-600 bg-red-50 border border-red-200 p-2 rounded-lg">{exportError}</p>}
           <div className="grid grid-cols-1 gap-2.5">
             <button
               onClick={handleCopyReact}
@@ -107,6 +146,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <Download className="w-4 h-4 text-gray-400 group-hover:text-emerald-600" />
             </button>
 
+            <button onClick={handleDownloadPNG} className="flex items-center justify-between bg-gray-50 hover:bg-emerald-50/80 border border-gray-200 hover:border-emerald-300 p-3 rounded-xl transition-all group text-left cursor-pointer">
+              <div className="flex items-center gap-3"><ImageIcon className="w-5 h-5 text-emerald-600" /><div><div className="text-xs font-semibold text-gray-900">PNG Image (.png)</div><div className="text-[11px] text-gray-500">Export selected layer at 2× resolution</div></div></div><Download className="w-4 h-4 text-gray-400 group-hover:text-emerald-600" />
+            </button>
+
             <button
               onClick={handleDownloadJSON}
               className="flex items-center justify-between bg-gray-50 hover:bg-purple-50/80 border border-gray-200 hover:border-purple-300 p-3 rounded-xl transition-all group text-left cursor-pointer"
@@ -120,6 +163,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
               <Download className="w-4 h-4 text-gray-400 group-hover:text-purple-600" />
             </button>
+
+            <label className="flex items-center justify-between bg-gray-50 hover:bg-purple-50/80 border border-gray-200 hover:border-purple-300 p-3 rounded-xl transition-all group text-left cursor-pointer">
+              <div className="flex items-center gap-3"><FileText className="w-5 h-5 text-purple-600" /><div><div className="text-xs font-semibold text-gray-900">Open VectorLab Document (.json)</div><div className="text-[11px] text-gray-500">Restore a document backup</div></div></div><input type="file" accept="application/json,.json" onChange={handleImportJSON} className="sr-only" />
+            </label>
           </div>
         </div>
       </div>

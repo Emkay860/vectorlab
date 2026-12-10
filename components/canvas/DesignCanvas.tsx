@@ -185,7 +185,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
     }
 
     // Interactive Drawing tools (Frame, Rectangle, Ellipse)
-    if (['FRAME', 'RECTANGLE', 'ELLIPSE', 'TEXT'].includes(activeTool)) {
+    if (['FRAME', 'RECTANGLE', 'ELLIPSE', 'TEXT', 'LINE', 'STAR'].includes(activeTool)) {
       const rect = containerRef.current?.getBoundingClientRect();
       if (rect) {
         const startX = (e.clientX - rect.left - pan.x) / zoom;
@@ -282,7 +282,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   const handleMouseUp = () => {
     setIsPanning(false);
 
-    if (isDrawing && currentDrawRect && currentDrawRect.width > 10) {
+    if (isDrawing && currentDrawRect && (activeTool === 'LINE' ? currentDrawRect.width + currentDrawRect.height > 4 : currentDrawRect.width > 10)) {
       const id = `${activeTool.toLowerCase()}-${Date.now()}`;
       const newNode: VectorNode = {
         id,
@@ -304,6 +304,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
             : activeTool === 'ELLIPSE'
             ? '#8b5cf6'
             : 'transparent',
+        stroke: activeTool === 'LINE' ? '#3b82f6' : undefined,
+        strokeWidth: activeTool === 'LINE' ? 2 : undefined,
         cornerRadius: activeTool === 'FRAME' ? 12 : activeTool === 'RECTANGLE' ? 8 : 0,
         textContent: activeTool === 'TEXT' ? 'Click to edit text...' : undefined,
         color: activeTool === 'TEXT' ? '#ffffff' : undefined,

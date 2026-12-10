@@ -16,7 +16,8 @@ Rather than treating AI generation, visual design, and frontend code as separate
 
 ### Long-Term Roadmap
 
-- [ ] Persistent cloud & local storage adapters (IndexedDB / Firestore / PostgreSQL)
+- [x] Local browser persistence (localStorage; one working document per browser)
+- [ ] Cloud storage adapters (IndexedDB / Firestore / PostgreSQL)
 - [ ] Real-time multiplayer collaboration with live cursors and CRDT state sync
 - [ ] Full vector path (Bezier pen tool), SVG import, and raster PNG/WebP export
 - [ ] Reusable design system components, variants, and synchronized design tokens
@@ -140,17 +141,17 @@ npm run start
 
 VectorLab is under active development. Contributors and users should be aware of the following current limitations:
 
-1. **In-Memory Session State (No Persistence)**: Document edits, newly added pages, and comment pins live in client-side React state and are reset on page refresh. Use **Export → VectorLab Document Schema (.json)** to save a local backup.
+1. **Local-Only Persistence**: The active document is autosaved in this browser's localStorage. Comments and view state are session-only; use **Export → VectorLab Document Schema (.json)** for portable backups. Cloud sync and multiple documents are not implemented.
 2. **Single-User Local Editing**: There is no authentication, user accounts, or real-time multiplayer WebSocket/CRDT synchronization yet.
 3. **Partial Shape & Tool Coverage**:
-   - The floating shape dropdown lists `Rectangle`, `Ellipse`, `Line`, `Star`, and `Image`, while interactive click-and-drag canvas creation currently handles `FRAME`, `RECTANGLE`, `ELLIPSE`, and `TEXT`.
+   - Interactive drawing supports `FRAME`, `RECTANGLE`, `ELLIPSE`, `LINE`, `STAR`, and `TEXT`. Image layers can be rendered/imported but do not yet have a dedicated placement/upload workflow.
    - Complex vector path editing (`PATH` / Bezier pen tool) and multi-node grouping UI are not yet implemented.
 4. **Partial Export & Image Support**:
-   - SVG export (`nodeToSVG`) currently serializes `FRAME`, `RECTANGLE`, `ELLIPSE`, and `TEXT` nodes; `IMAGE` and `STAR` primitives are skipped in `.svg` exports.
-   - Raster PNG/JPG export is not yet wired in the Export modal (despite `html-to-image` being present in dependencies).
+   - SVG export supports frames, rectangles, ellipses, text, images, stars, lines, and paths. Gradients and effects may differ from the canvas renderer.
+   - PNG export captures the selected visible layer at 2× resolution. JPG export and full-page canvas export are not available.
    - Remote images rendered inside canvas `IMAGE` nodes use standard `<img>` tags, and `next.config.ts` currently allows `picsum.photos` for Next.js `<Image>` optimization.
 5. **AI Schema Depth Limit**: `POST /api/gemini/generate-ui` enforces a structured 3-level nested JSON response schema (`root -> children -> grandchildren`) for reliability, so complex requests with deeper hierarchies are flattened to three levels.
-6. **Prototype Player Transitions & Triggers**: While the Inspector lets you select `On Hover` triggers and transition animations (`Slide Left`, `Slide Right`, `Dissolve`, `Instant`), the Prototype Presenter currently executes `ON_CLICK` instant screen switches.
+6. **Prototype Player Transitions & Triggers**: The Inspector exposes `On Hover` triggers and transition animations (`Slide Left`, `Slide Right`, `Dissolve`, `Instant`); advanced trigger and transition fidelity remains limited.
 
 ---
 
