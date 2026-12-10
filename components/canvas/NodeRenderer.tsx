@@ -135,6 +135,14 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
   if (node.type === 'ELLIPSE') {
     styles.borderRadius = '50%';
   }
+  if (node.type === 'LINE') {
+    styles.background = 'transparent';
+    styles.border = 'none';
+    styles.overflow = 'visible';
+  }
+  if (node.type === 'STAR') {
+    styles.clipPath = 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 93%, 50% 71%, 21% 93%, 32% 57%, 2% 35%, 39% 35%)';
+  }
 
   const renderResizeHandles = () => {
     if (!isSelected || activeTool !== 'SELECT' || isInsideAutoLayout) return null;
@@ -222,6 +230,17 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
           alt={node.name}
           className="w-full h-full object-cover pointer-events-none"
         />
+        {renderResizeHandles()}
+      </div>
+    );
+  }
+
+  if (node.type === 'LINE') {
+    const angle = Math.atan2(node.height, node.width) * 180 / Math.PI;
+    const length = Math.hypot(node.width, node.height);
+    return (
+      <div id={`node-${node.id}`} style={styles} className={`${outlineClass} relative`} onMouseDown={handleMouseDown}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: `${length}px`, borderTop: `${node.strokeWidth || 2}px ${node.strokeStyle || 'solid'} ${node.stroke || node.fill || '#000'}`, transform: `rotate(${angle}deg)`, transformOrigin: 'top left' }} />
         {renderResizeHandles()}
       </div>
     );

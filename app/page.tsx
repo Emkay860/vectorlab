@@ -25,6 +25,39 @@ export default function VectorLabPage() {
   const [gridVisible, setGridVisible] = useState<boolean>(true);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [comments, setComments] = useState<CommentPin[]>([]);
+  const [documentReady, setDocumentReady] = useState(false);
+
+  // Restore the last working document before enabling autosave.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const saved = window.localStorage.getItem('vectorlab-document-v1');
+        if (saved) {
+          const parsed = JSON.parse(saved) as VectorDocument;
+          if (parsed && Array.isArray(parsed.pages) && parsed.pages.length > 0 &&
+              parsed.pages.some((page) => page.id === parsed.activePageId)) {
+            setDoc(parsed);
+            setHistory([parsed]);
+            setHistoryIdx(0);
+          }
+        }
+      } catch (error) {
+        console.warn('Could not restore the saved VectorLab document.', error);
+      } finally {
+        setDocumentReady(true);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!documentReady) return;
+    try {
+      window.localStorage.setItem('vectorlab-document-v1', JSON.stringify(doc));
+    } catch (error) {
+      console.warn('Could not autosave the VectorLab document in this browser.', error);
+    }
+  }, [doc, documentReady]);
 
   // Modals State
   const [isMakeAIOpen, setIsMakeAIOpen] = useState<boolean>(false);
@@ -130,28 +163,30 @@ export default function VectorLabPage() {
   // Duplicate Node
   const handleDuplicateNode = (nodeId: string) => {
     const findAndDuplicate = (nodes: VectorNode[]): VectorNode[] => {
-      const result: VectorNode[] = [];
-      nodes.forEach((n) => {
-        result.push(n);
-        if (n.id === nodeId) {
-          const clone: VectorNode = JSON.parse(JSON.stringify(n));
-          clone.id = `${n.type.toLowerCase()}-${Date.now()}`;
-          clone.name = `${n.name} Copy`;
-          clone.x = n.x + 20;
-          clone.y = n.y + 20;
-          result.push(clone);
-        } else if (n.children) {
-          n.children = findAndDuplicate(n.children);
-        }
+      return nodes.flatMap((node) => {
+        const updated = node.children ? { ...node, children: findAndDuplicate(node.children) } : node;
+        if (node.id !== nodeId) return [updated];
+        const cloneNode = (item: VectorNode): VectorNode => ({
+          ...item,
+          id: `${item.type.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          children: item.children?.map(cloneNode),
+        });
+        const clone = cloneNode(node);
+        clone.name = `${node.name} Copy`;
+        clone.x = node.x + 20;
+        clone.y = node.y + 20;
+        return [updated, clone];
       });
-      return result;
     };
 
     const updatedChildren = findAndDuplicate(activePage.children);
+    const original = activePage.children.find((node) => node.id === nodeId);
+    const duplicate = updatedChildren.find((node) => node.name === `${original?.name} Copy` && node.x === (original?.x ?? 0) + 20 && node.y === (original?.y ?? 0) + 20);
     const newPages = doc.pages.map((p) =>
       p.id === activePage.id ? { ...p, children: updatedChildren } : p
     );
     commitDocState({ ...doc, pages: newPages, updatedAt: new Date().toISOString() });
+    if (duplicate) setSelectedNodeIds([duplicate.id]);
   };
 
   // Align selected nodes
@@ -163,19 +198,35 @@ export default function VectorLabPage() {
 
     let targetValue = 0;
 
+    let updatesById: Record<string, Partial<VectorNode>> = {};
     if (alignment === 'LEFT') {
       targetValue = Math.min(...selectedNodesList.map((n) => n.x));
-      selectedNodesList.forEach((n) => handleUpdateNode(n.id, { x: targetValue }));
+      updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { x: targetValue }]));
+    } else if (alignment === 'CENTER') {
+      const center = (Math.min(...selectedNodesList.map((n) => n.x)) + Math.max(...selectedNodesList.map((n) => n.x + n.width))) / 2;
+      updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { x: center - n.width / 2 }]));
     } else if (alignment === 'TOP') {
       targetValue = Math.min(...selectedNodesList.map((n) => n.y));
-      selectedNodesList.forEach((n) => handleUpdateNode(n.id, { y: targetValue }));
+      updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { y: targetValue }]));
     } else if (alignment === 'RIGHT') {
       targetValue = Math.max(...selectedNodesList.map((n) => n.x + n.width));
-      selectedNodesList.forEach((n) => handleUpdateNode(n.id, { x: targetValue - n.width }));
+      updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { x: targetValue - n.width }]));
     } else if (alignment === 'BOTTOM') {
       targetValue = Math.max(...selectedNodesList.map((n) => n.y + n.height));
-      selectedNodesList.forEach((n) => handleUpdateNode(n.id, { y: targetValue - n.height }));
+      updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { y: targetValue - n.height }]));
+    } else if (alignment === 'MIDDLE') {
+      const middle = (Math.min(...selectedNodesList.map((n) => n.y)) + Math.max(...selectedNodesList.map((n) => n.y + n.height))) / 2;
+      updatesById = Object.fromEntries(selectedNodesList.map((n) => [n.id, { y: middle - n.height / 2 }]));
     }
+    if (!Object.keys(updatesById).length) return;
+    const updatedChildren = activePage.children.map((node) => updatesById[node.id] ? { ...node, ...updatesById[node.id] } : node);
+    const pages = doc.pages.map((page) => page.id === activePage.id ? { ...page, children: updatedChildren } : page);
+    commitDocState({ ...doc, pages, updatedAt: new Date().toISOString() });
+  };
+
+  const handleImportDocument = (imported: VectorDocument) => {
+    commitDocState({ ...imported, updatedAt: new Date().toISOString() });
+    setSelectedNodeIds([]);
   };
 
   // Keyboard Shortcuts Handler
@@ -316,6 +367,7 @@ export default function VectorLabPage() {
         onClose={() => setIsExportOpen(false)}
         document={doc}
         selectedNode={selectedNodes[0] || null}
+        onImportDocument={handleImportDocument}
       />
     </div>
   );

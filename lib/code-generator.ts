@@ -127,14 +127,15 @@ export function nodeToSVG(node: VectorNode): string {
   const height = node.height || 100;
 
   function renderNodeToSVG(n: VectorNode): string {
+    const fill = n.fill || 'none';
+    const stroke = n.stroke ? `stroke="${escapeXML(n.stroke)}" stroke-width="${n.strokeWidth || 1}" stroke-dasharray="${n.strokeStyle === 'dashed' ? '6 4' : 'none'}"` : '';
+    const opacity = n.opacity < 1 ? `opacity="${n.opacity}"` : '';
     if (n.type === 'RECTANGLE' || n.type === 'FRAME') {
       const rx = n.cornerRadius || 0;
-      const fill = n.fill || 'none';
-      const stroke = n.stroke ? `stroke="${n.stroke}" stroke-width="${n.strokeWidth || 1}"` : '';
       const childrenSVG = n.children ? n.children.map(renderNodeToSVG).join('\n') : '';
 
       return `<g transform="translate(${n.x}, ${n.y})">
-        <rect width="${n.width}" height="${n.height}" rx="${rx}" fill="${fill}" ${stroke} />
+        <rect width="${n.width}" height="${n.height}" rx="${rx}" fill="${escapeXML(fill)}" ${stroke} ${opacity} />
         ${childrenSVG}
       </g>`;
     }
@@ -144,16 +145,27 @@ export function nodeToSVG(node: VectorNode): string {
       const cy = n.height / 2;
       const rx = n.width / 2;
       const ry = n.height / 2;
-      const fill = n.fill || 'none';
-
       return `<g transform="translate(${n.x}, ${n.y})">
-        <ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" />
+        <ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${escapeXML(fill)}" ${stroke} ${opacity}/>
       </g>`;
     }
 
     if (n.type === 'TEXT') {
-      return `<text x="${n.x}" y="${n.y + (n.fontSize || 14)}" font-size="${n.fontSize || 14}" font-family="${n.fontFamily || 'sans-serif'}" font-weight="${n.fontWeight || 400}" fill="${n.color || '#ffffff'}">${n.textContent || ''}</text>`;
+      return `<text x="${n.x}" y="${n.y + (n.fontSize || 14)}" font-size="${n.fontSize || 14}" font-family="${escapeXML(n.fontFamily || 'sans-serif')}" font-weight="${n.fontWeight || 400}" text-anchor="${n.textAlign === 'center' ? 'middle' : n.textAlign === 'right' ? 'end' : 'start'}" fill="${escapeXML(n.color || '#ffffff')}" ${opacity}>${escapeXML(n.textContent || '')}</text>`;
     }
+
+    if (n.type === 'LINE') return `<g transform="translate(${n.x}, ${n.y})"><line x1="0" y1="0" x2="${n.width}" y2="${n.height}" stroke="${escapeXML(n.stroke || fill)}" stroke-width="${n.strokeWidth || 1}" ${opacity}/></g>`;
+    if (n.type === 'STAR') {
+      const points = Array.from({ length: 10 }, (_, i) => {
+        const angle = -Math.PI / 2 + i * Math.PI / 5;
+        const radius = (i % 2 ? 0.42 : 0.5) * Math.min(n.width, n.height);
+        return `${n.width / 2 + Math.cos(angle) * radius},${n.height / 2 + Math.sin(angle) * radius}`;
+      }).join(' ');
+      return `<g transform="translate(${n.x}, ${n.y})"><polygon points="${points}" fill="${escapeXML(fill)}" ${stroke} ${opacity}/></g>`;
+    }
+    if (n.type === 'IMAGE' && n.imageUrl) return `<g transform="translate(${n.x}, ${n.y})"><image href="${escapeXML(n.imageUrl)}" width="${n.width}" height="${n.height}" preserveAspectRatio="xMidYMid slice" ${opacity}/></g>`;
+    if (n.type === 'PATH' && n.svgPath) return `<g transform="translate(${n.x}, ${n.y})"><path d="${escapeXML(n.svgPath)}" fill="${escapeXML(fill)}" ${stroke} ${opacity}/></g>`;
+    if (n.type === 'GROUP' || n.type === 'COMPONENT') return `<g transform="translate(${n.x}, ${n.y})" ${opacity}>${(n.children || []).map(renderNodeToSVG).join('\n')}</g>`;
 
     return '';
   }
@@ -161,4 +173,8 @@ export function nodeToSVG(node: VectorNode): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     ${renderNodeToSVG(node)}
   </svg>`;
+}
+
+function escapeXML(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
