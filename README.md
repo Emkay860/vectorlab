@@ -63,6 +63,7 @@ Rather than treating AI generation, visual design, and frontend code as separate
 | `R` | Rectangle tool |
 | `T` | Text tool |
 | `H` | Hand (Pan) tool |
+| Hold `Space` | Temporarily pan the canvas |
 | `C` | Comment pin tool |
 | `P` | Prototype tool |
 | `Ctrl / Cmd + Z` | Undo |

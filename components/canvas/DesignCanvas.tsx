@@ -24,6 +24,7 @@ interface DesignCanvasProps {
   comments: CommentPin[];
   onAddComment: (comment: CommentPin) => void;
   gridVisible: boolean;
+  keyboardShortcutsEnabled: boolean;
 }
 
 export const DesignCanvas: React.FC<DesignCanvasProps> = ({
@@ -45,9 +46,11 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   comments,
   onAddComment,
   gridVisible,
+  keyboardShortcutsEnabled,
 }) => {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
+  const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
 
   // Node Dragging State
@@ -98,7 +101,14 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const zoomFactor = e.deltaY < 0 ? 1.08 : 0.92;
-        setZoom((z) => Math.min(5, Math.max(0.1, z * zoomFactor)));
+        const rect = container.getBoundingClientRect();
+        const pointerX = e.clientX - rect.left;
+        const pointerY = e.clientY - rect.top;
+        const nextZoom = Math.min(5, Math.max(0.1, zoom * zoomFactor));
+        const canvasX = (pointerX - pan.x) / zoom;
+        const canvasY = (pointerY - pan.y) / zoom;
+        setZoom(nextZoom);
+        setPan({ x: pointerX - canvasX * nextZoom, y: pointerY - canvasY * nextZoom });
       } else {
         setPan((prev) => ({
           x: prev.x - e.deltaX,
@@ -111,7 +121,31 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
     return () => {
       container.removeEventListener('wheel', handleWheelNative);
     };
-  }, [setZoom]);
+  }, [setZoom, zoom, pan]);
+
+  // Hold Space to temporarily pan, matching the standard canvas navigation gesture.
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!keyboardShortcutsEnabled || e.code !== 'Space') return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.isContentEditable || target?.closest('input, textarea, select, button, a, [role="button"]')) return;
+      e.preventDefault();
+      setIsSpacePressed(true);
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setIsSpacePressed(false);
+    };
+    const releaseSpace = () => setIsSpacePressed(false);
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', releaseSpace);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', releaseSpace);
+    };
+  }, [keyboardShortcutsEnabled]);
 
   // Handle Mouse Down on Node
   const handlePointerDownNode = (nodeId: string, e: React.PointerEvent) => {
@@ -203,7 +237,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
 
   // Canvas Mouse Down
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (e.button === 1 || activeTool === 'HAND') {
+    if (e.button === 1 || activeTool === 'HAND' || isSpacePressed) {
       if (containerRef.current?.setPointerCapture) {
         containerRef.current.setPointerCapture(e.pointerId);
       }
@@ -533,7 +567,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
       onDragOver={handleDragOver}
       onDrop={handleDrop}
       className={`relative flex-1 h-[calc(100vh-3rem)] overflow-hidden select-none bg-[#F3F4F6] ${
-        activeTool === 'HAND' || isPanning ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+        activeTool === 'HAND' || isSpacePressed || isPanning ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
       }`}
       style={{ touchAction: 'none' }}
     >
@@ -569,7 +603,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
             key={node.id}
             node={node}
             selectedNodeIds={selectedNodeIds}
-            activeTool={activeTool}
+            activeTool={isSpacePressed ? 'HAND' : activeTool}
             zoom={zoom}
             onSelectNode={onSelectNode}
             onPointerDownNode={handlePointerDownNode}

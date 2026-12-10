@@ -112,8 +112,8 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
   }
 
   const handlePointerDown = (e: React.PointerEvent) => {
+    if (activeTool === 'HAND' || e.button === 1) return;
     e.stopPropagation();
-    if (activeTool === 'HAND') return;
     if (onPointerDownNode) {
       onPointerDownNode(node.id, e);
     }
