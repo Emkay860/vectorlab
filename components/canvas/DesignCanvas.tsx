@@ -12,6 +12,7 @@ interface DesignCanvasProps {
   zoom: number;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
   onSelectNode: (nodeId: string, isShiftPressed: boolean) => void;
+  onSelectNodes: (nodeIds: string[]) => void;
   onClearSelection: () => void;
   onUpdateNode: (nodeId: string, updates: Partial<VectorNode>) => void;
   onMoveNodes: (updates: Record<string, Partial<VectorNode>>) => void;
@@ -30,6 +31,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   zoom,
   setZoom,
   onSelectNode,
+  onSelectNodes,
   onClearSelection,
   onUpdateNode,
   onMoveNodes,
@@ -72,6 +74,9 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
     width: number;
     height: number;
   } | null>(null);
+  const [isSelectingMarquee, setIsSelectingMarquee] = useState(false);
+  const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const marqueeStartRef = useRef<{ x: number; y: number; clientX: number; clientY: number; shift: boolean; nested: boolean; initialSelection: string[] } | null>(null);
 
   // Active Comment Input
   const [commentInputPos, setCommentInputPos] = useState<{ x: number; y: number } | null>(null);
@@ -211,6 +216,33 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
       return;
     }
 
+    const target = e.target as Element;
+    const isCanvasBackground = !target.closest('[id^="node-"], [data-canvas-overlay="true"]');
+
+    if (activeTool === 'SELECT' && isCanvasBackground) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        if (containerRef.current?.setPointerCapture) {
+          containerRef.current.setPointerCapture(e.pointerId);
+        }
+        const x = (e.clientX - rect.left - pan.x) / zoom;
+        const y = (e.clientY - rect.top - pan.y) / zoom;
+        marqueeStartRef.current = {
+          x,
+          y,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          shift: e.shiftKey,
+          nested: e.ctrlKey || e.metaKey,
+          initialSelection: selectedNodeIds,
+        };
+        setMarqueeRect({ x, y, width: 0, height: 0 });
+        setIsSelectingMarquee(true);
+        if (!e.shiftKey) onClearSelection();
+      }
+      return;
+    }
+
     // Interactive Drawing tools (Frame, Rectangle, Ellipse)
     if (['FRAME', 'RECTANGLE', 'ELLIPSE', 'TEXT', 'LINE', 'STAR'].includes(activeTool)) {
       const rect = containerRef.current?.getBoundingClientRect();
@@ -233,6 +265,22 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   const handlePointerMove = (e: React.PointerEvent) => {
     if (isPanning) {
       setPan({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
+      return;
+    }
+
+    if (isSelectingMarquee && marqueeStartRef.current) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const start = marqueeStartRef.current;
+        const currentX = (e.clientX - rect.left - pan.x) / zoom;
+        const currentY = (e.clientY - rect.top - pan.y) / zoom;
+        setMarqueeRect({
+          x: Math.min(start.x, currentX),
+          y: Math.min(start.y, currentY),
+          width: Math.abs(currentX - start.x),
+          height: Math.abs(currentY - start.y),
+        });
+      }
       return;
     }
 
@@ -313,6 +361,46 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   // Canvas Pointer Up
   const handlePointerUp = (e: React.PointerEvent) => {
     setIsPanning(false);
+
+    if (isSelectingMarquee && marqueeStartRef.current) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const start = marqueeStartRef.current;
+        const selectionBounds = {
+          left: Math.min(start.clientX, e.clientX),
+          right: Math.max(start.clientX, e.clientX),
+          top: Math.min(start.clientY, e.clientY),
+          bottom: Math.max(start.clientY, e.clientY),
+        };
+        const candidates: VectorNode[] = [];
+        const collect = (list: VectorNode[]) => {
+          list.forEach((node) => {
+            if (node.visible && !node.locked && !(node.type === 'FRAME' && node.children?.length)) {
+              candidates.push(node);
+            }
+            if (node.children) collect(node.children);
+          });
+        };
+        if (start.nested) collect(nodes);
+        else candidates.push(...nodes.filter((node) => node.visible && !node.locked));
+
+        const hitIds = candidates.filter((node) => {
+          const element = document.getElementById(`node-${node.id}`);
+          if (!element) return false;
+          const bounds = element.getBoundingClientRect();
+          return bounds.left < selectionBounds.right && bounds.right > selectionBounds.left &&
+            bounds.top < selectionBounds.bottom && bounds.bottom > selectionBounds.top;
+        }).map((node) => node.id);
+
+        const nextSelection = start.shift
+          ? [...new Set([...start.initialSelection.filter((id) => !hitIds.includes(id)), ...hitIds.filter((id) => !start.initialSelection.includes(id))])]
+          : hitIds;
+        onSelectNodes(nextSelection);
+      }
+      setIsSelectingMarquee(false);
+      setMarqueeRect(null);
+      marqueeStartRef.current = null;
+    }
 
     if (isDrawing && currentDrawRect && (activeTool === 'LINE' ? currentDrawRect.width + currentDrawRect.height > 4 : currentDrawRect.width > 10)) {
       const id = `${activeTool.toLowerCase()}-${Date.now()}`;
@@ -452,6 +540,12 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
         }}
       >
+        {isSelectingMarquee && marqueeRect && (
+          <div
+            className="absolute border border-blue-500 bg-blue-500/15 pointer-events-none z-40"
+            style={{ left: marqueeRect.x, top: marqueeRect.y, width: marqueeRect.width, height: marqueeRect.height }}
+          />
+        )}
         {/* Render Canvas Nodes */}
         {nodes.map((node) => (
           <NodeRenderer
@@ -525,6 +619,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
         {comments.map((comment) => (
           <div
             key={comment.id}
+            data-canvas-overlay="true"
             style={{ left: `${comment.x}px`, top: `${comment.y}px` }}
             className="absolute z-50 transform -translate-x-1/2 -translate-y-1/2 group"
           >
@@ -544,6 +639,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
         {/* Comment Input Modal at Click Pos */}
         {commentInputPos && (
           <div
+            data-canvas-overlay="true"
             style={{ left: `${commentInputPos.x}px`, top: `${commentInputPos.y}px` }}
             className="absolute z-50 bg-white border border-purple-500/80 p-2 rounded-xl shadow-2xl w-60 text-gray-800 flex gap-2 items-center transform -translate-x-1/2 -translate-y-1/2"
           >
