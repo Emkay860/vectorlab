@@ -277,9 +277,10 @@ export default function VectorLabPage() {
   // Keyboard Shortcuts Handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const activeElement = document.activeElement;
       if (
-        document.activeElement?.tagName === 'INPUT' ||
-        document.activeElement?.tagName === 'TEXTAREA'
+        isMakeAIOpen || isPrototypeOpen || isExportOpen ||
+        activeElement?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')
       ) {
         return;
       }
@@ -310,7 +311,17 @@ export default function VectorLabPage() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedNodeIds, historyIdx, history]);
+  }, [
+    selectedNodeIds,
+    historyIdx,
+    history,
+    isMakeAIOpen,
+    isPrototypeOpen,
+    isExportOpen,
+    handleDeleteNode,
+    handleUndo,
+    handleRedo,
+  ]);
 
   // Selected Nodes List
   const selectedNodes = findNodesByIds(activePage.children, selectedNodeIds);
