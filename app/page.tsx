@@ -33,6 +33,7 @@ export default function VectorLabPage() {
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [comments, setComments] = useState<CommentPin[]>([]);
   const [documentReady, setDocumentReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
 
   // Restore the last working document before enabling autosave.
   useEffect(() => {
@@ -60,11 +61,16 @@ export default function VectorLabPage() {
 
   useEffect(() => {
     if (!documentReady) return;
-    try {
-      window.localStorage.setItem('vectorlab-document-v1', JSON.stringify(doc));
-    } catch (error) {
-      console.warn('Could not autosave the VectorLab document in this browser.', error);
-    }
+    const timeout = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem('vectorlab-document-v1', JSON.stringify(doc));
+        setSaveStatus('saved');
+      } catch (error) {
+        console.warn('Could not autosave the VectorLab document in this browser.', error);
+        setSaveStatus('error');
+      }
+    }, 200);
+    return () => window.clearTimeout(timeout);
   }, [doc, documentReady]);
 
   // Modals State
@@ -83,6 +89,7 @@ export default function VectorLabPage() {
     setHistory(updatedHistory);
     setHistoryIdx(updatedHistory.length - 1);
     docRef.current = newDoc;
+    setSaveStatus('saving');
     setDoc(newDoc);
   }, [history, historyIdx]);
 
@@ -90,6 +97,7 @@ export default function VectorLabPage() {
     if (historyIdx > 0) {
       setHistoryIdx(historyIdx - 1);
       docRef.current = history[historyIdx - 1];
+      setSaveStatus('saving');
       setDoc(history[historyIdx - 1]);
     }
   }, [historyIdx, history]);
@@ -98,6 +106,7 @@ export default function VectorLabPage() {
     if (historyIdx < history.length - 1) {
       setHistoryIdx(historyIdx + 1);
       docRef.current = history[historyIdx + 1];
+      setSaveStatus('saving');
       setDoc(history[historyIdx + 1]);
     }
   }, [historyIdx, history]);
@@ -152,6 +161,7 @@ export default function VectorLabPage() {
       updatedAt: new Date().toISOString(),
     };
     docRef.current = nextDoc;
+    setSaveStatus('saving');
     setDoc(nextDoc);
   };
 
@@ -169,6 +179,7 @@ export default function VectorLabPage() {
       updatedAt: new Date().toISOString(),
     };
     docRef.current = nextDoc;
+    setSaveStatus('saving');
     setDoc(nextDoc);
   };
 
@@ -351,6 +362,7 @@ export default function VectorLabPage() {
       {/* Top Navigation Bar */}
       <TopNavbar
         document={doc}
+        saveStatus={saveStatus}
         onUpdateDocumentName={(name) => commitDocState({ ...doc, name })}
         zoom={zoom}
         setZoom={setZoom}
@@ -379,6 +391,7 @@ export default function VectorLabPage() {
           onChangePage={(pageId) => {
             const nextDoc = { ...docRef.current, activePageId: pageId };
             docRef.current = nextDoc;
+            setSaveStatus('saving');
             setDoc(nextDoc);
           }}
           onAddPage={(pageName) => {
