@@ -361,6 +361,7 @@ export default function VectorLabPage() {
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#121212] font-sans antialiased">
       {/* Top Navigation Bar */}
       <TopNavbar
+        key={`${doc.id}-${doc.name}`}
         document={doc}
         saveStatus={saveStatus}
         onUpdateDocumentName={(name) => commitDocState({ ...doc, name })}
