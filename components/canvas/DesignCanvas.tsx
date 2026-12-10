@@ -14,6 +14,7 @@ interface DesignCanvasProps {
   onSelectNode: (nodeId: string, isShiftPressed: boolean) => void;
   onClearSelection: () => void;
   onUpdateNode: (nodeId: string, updates: Partial<VectorNode>) => void;
+  onMoveNodes: (updates: Record<string, Partial<VectorNode>>) => void;
   onAddNode: (node: VectorNode) => void;
   editingTextId: string | null;
   setEditingTextId: (id: string | null) => void;
@@ -31,6 +32,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   onSelectNode,
   onClearSelection,
   onUpdateNode,
+  onMoveNodes,
   onAddNode,
   editingTextId,
   setEditingTextId,
@@ -46,6 +48,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   const [isDraggingNode, setIsDraggingNode] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [initialNodePos, setInitialNodePos] = useState<Record<string, { x: number; y: number }>>({});
+  const dragNodeIdsRef = useRef<string[]>([]);
+  const dragAbsolutePositionIdsRef = useRef<string[]>([]);
 
   // Node Resizing State
   const [isResizingNode, setIsResizingNode] = useState(false);
@@ -100,46 +104,66 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   }, [setZoom]);
 
   // Handle Mouse Down on Node
-  const handleMouseDownNode = (nodeId: string, e: React.MouseEvent) => {
+  const handlePointerDownNode = (nodeId: string, e: React.PointerEvent) => {
     if (e.button !== 0) return;
     if (activeTool === 'HAND') return;
 
-    // Selection
-    let newSelectedIds = selectedNodeIds;
+    const isSelected = selectedNodeIds.includes(nodeId);
+    let nextSelectedIds = selectedNodeIds;
     if (e.shiftKey) {
       onSelectNode(nodeId, true);
-      newSelectedIds = selectedNodeIds.includes(nodeId)
+      nextSelectedIds = isSelected
         ? selectedNodeIds.filter((id) => id !== nodeId)
         : [...selectedNodeIds, nodeId];
     } else {
-      if (!selectedNodeIds.includes(nodeId)) {
+      if (!isSelected) {
         onSelectNode(nodeId, false);
-        newSelectedIds = [nodeId];
+        nextSelectedIds = [nodeId];
       }
     }
 
-    // Prepare Dragging
-    if (activeTool === 'SELECT' && newSelectedIds.length > 0) {
+    if (e.shiftKey && isSelected) return;
+
+    // Capture the pointer so a drag keeps tracking if the cursor leaves the canvas.
+    if (activeTool === 'SELECT' && nextSelectedIds.length > 0) {
+      if (containerRef.current?.setPointerCapture) {
+        containerRef.current.setPointerCapture(e.pointerId);
+      }
       setIsDraggingNode(true);
       setDragStart({ x: e.clientX, y: e.clientY });
-
       const initialPos: Record<string, { x: number; y: number }> = {};
-      const findPositions = (list: VectorNode[]) => {
+      const absolutePositionIds: string[] = [];
+      const findPositions = (list: VectorNode[], parentLayoutMode?: string) => {
         list.forEach((n) => {
-          if (newSelectedIds.includes(n.id)) {
-            initialPos[n.id] = { x: n.x, y: n.y };
+          if (nextSelectedIds.includes(n.id) && !n.locked) {
+            const entersAutoLayout = !!parentLayoutMode && parentLayoutMode !== 'NONE' && !n.absolutePosition;
+            const element = document.getElementById(`node-${n.id}`);
+            initialPos[n.id] = entersAutoLayout && element
+              ? { x: element.offsetLeft, y: element.offsetTop }
+              : { x: n.x, y: n.y };
+            if (entersAutoLayout) absolutePositionIds.push(n.id);
           }
-          if (n.children) findPositions(n.children);
+          if (n.children) findPositions(n.children, n.layoutMode);
         });
       };
       findPositions(nodes);
+      if (Object.keys(initialPos).length === 0) {
+        setIsDraggingNode(false);
+        dragNodeIdsRef.current = [];
+        return;
+      }
       setInitialNodePos(initialPos);
+      dragNodeIdsRef.current = Object.keys(initialPos);
+      dragAbsolutePositionIdsRef.current = absolutePositionIds;
     }
   };
 
   // Handle Mouse Down on Resize Handle
-  const handleMouseDownResize = (nodeId: string, handle: string, e: React.MouseEvent) => {
+  const handlePointerDownResize = (nodeId: string, handle: string, e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    if (containerRef.current?.setPointerCapture) {
+      containerRef.current.setPointerCapture(e.pointerId);
+    }
     const findNode = (list: VectorNode[]): VectorNode | undefined => {
       for (const n of list) {
         if (n.id === nodeId) return n;
@@ -166,8 +190,11 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   };
 
   // Canvas Mouse Down
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button === 1 || activeTool === 'HAND') {
+      if (containerRef.current?.setPointerCapture) {
+        containerRef.current.setPointerCapture(e.pointerId);
+      }
       setIsPanning(true);
       setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
       return;
@@ -203,7 +230,7 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   };
 
   // Canvas Mouse Move
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handlePointerMove = (e: React.PointerEvent) => {
     if (isPanning) {
       setPan({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
       return;
@@ -262,24 +289,29 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
     }
 
     // Node Dragging
-    if (isDraggingNode && selectedNodeIds.length > 0) {
+    if (isDraggingNode && dragNodeIdsRef.current.length > 0) {
       const dx = (e.clientX - dragStart.x) / zoom;
       const dy = (e.clientY - dragStart.y) / zoom;
 
-      selectedNodeIds.forEach((id) => {
+      const positions: Record<string, Partial<VectorNode>> = {};
+      dragNodeIdsRef.current.forEach((id) => {
         const initial = initialNodePos[id];
         if (initial) {
-          onUpdateNode(id, {
+          positions[id] = {
             x: Math.round(initial.x + dx),
             y: Math.round(initial.y + dy),
-          });
+          };
+          if (dragAbsolutePositionIdsRef.current.includes(id)) {
+            positions[id].absolutePosition = true;
+          }
         }
       });
+      if (Object.keys(positions).length > 0) onMoveNodes(positions);
     }
   };
 
-  // Canvas Mouse Up
-  const handleMouseUp = () => {
+  // Canvas Pointer Up
+  const handlePointerUp = (e: React.PointerEvent) => {
     setIsPanning(false);
 
     if (isDrawing && currentDrawRect && (activeTool === 'LINE' ? currentDrawRect.width + currentDrawRect.height > 4 : currentDrawRect.width > 10)) {
@@ -318,6 +350,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
     }
 
     setIsDraggingNode(false);
+    dragNodeIdsRef.current = [];
+    dragAbsolutePositionIdsRef.current = [];
     setIsResizingNode(false);
     setResizingNodeId(null);
     setResizingHandle(null);
@@ -387,14 +421,16 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
       className={`relative flex-1 h-[calc(100vh-3rem)] overflow-hidden select-none bg-[#F3F4F6] ${
         activeTool === 'HAND' || isPanning ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
       }`}
+      style={{ touchAction: 'none' }}
     >
       {/* Canvas Infinite Matrix Grid */}
       {gridVisible && (
@@ -425,8 +461,8 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
             activeTool={activeTool}
             zoom={zoom}
             onSelectNode={onSelectNode}
-            onMouseDownNode={handleMouseDownNode}
-            onMouseDownResize={handleMouseDownResize}
+            onPointerDownNode={handlePointerDownNode}
+            onPointerDownResize={handlePointerDownResize}
             onUpdateNodeText={(id, text) => onUpdateNode(id, { textContent: text })}
             editingTextId={editingTextId}
             setEditingTextId={setEditingTextId}

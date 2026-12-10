@@ -9,8 +9,8 @@ interface NodeRendererProps {
   activeTool: ToolType;
   zoom: number;
   onSelectNode: (nodeId: string, isShiftPressed: boolean) => void;
-  onMouseDownNode?: (nodeId: string, e: React.MouseEvent) => void;
-  onMouseDownResize?: (nodeId: string, handle: string, e: React.MouseEvent) => void;
+  onPointerDownNode?: (nodeId: string, e: React.PointerEvent) => void;
+  onPointerDownResize?: (nodeId: string, handle: string, e: React.PointerEvent) => void;
   onUpdateNodeText?: (nodeId: string, newText: string) => void;
   editingTextId: string | null;
   setEditingTextId: (id: string | null) => void;
@@ -23,8 +23,8 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
   activeTool,
   zoom,
   onSelectNode,
-  onMouseDownNode,
-  onMouseDownResize,
+  onPointerDownNode,
+  onPointerDownResize,
   onUpdateNodeText,
   editingTextId,
   setEditingTextId,
@@ -34,7 +34,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
 
   const isSelected = selectedNodeIds.includes(node.id);
   const isEditing = editingTextId === node.id;
-  const isInsideAutoLayout = parentLayoutMode && parentLayoutMode !== 'NONE';
+  const isInsideAutoLayout = parentLayoutMode && parentLayoutMode !== 'NONE' && !node.absolutePosition;
 
   // Build inline CSS styles from VectorNode properties
   const styles: React.CSSProperties = {
@@ -111,11 +111,11 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
     }
   }
 
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const handlePointerDown = (e: React.PointerEvent) => {
     e.stopPropagation();
     if (activeTool === 'HAND') return;
-    if (onMouseDownNode) {
-      onMouseDownNode(node.id, e);
+    if (onPointerDownNode) {
+      onPointerDownNode(node.id, e);
     }
   };
 
@@ -163,9 +163,9 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
         {handles.map((h) => (
           <div
             key={h.id}
-            onMouseDown={(e) => {
+            onPointerDown={(e) => {
               e.stopPropagation();
-              if (onMouseDownResize) onMouseDownResize(node.id, h.id, e);
+              if (onPointerDownResize) onPointerDownResize(node.id, h.id, e);
             }}
             className={`absolute w-3 h-3 bg-white border-2 border-blue-600 rounded-sm z-30 shadow-xs ${h.pos}`}
           />
@@ -187,7 +187,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
         id={`node-${node.id}`}
         style={styles}
         className={`${outlineClass} transition-shadow duration-100 flex items-center relative`}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
         onDoubleClick={handleDoubleClick}
       >
         {isEditing ? (
@@ -223,7 +223,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
         id={`node-${node.id}`}
         style={styles}
         className={`${outlineClass} overflow-hidden relative`}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
       >
         <img
           src={node.imageUrl || 'https://picsum.photos/400/300'}
@@ -239,7 +239,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
     const angle = Math.atan2(node.height, node.width) * 180 / Math.PI;
     const length = Math.hypot(node.width, node.height);
     return (
-      <div id={`node-${node.id}`} style={styles} className={`${outlineClass} relative`} onMouseDown={handleMouseDown}>
+      <div id={`node-${node.id}`} style={styles} className={`${outlineClass} relative`} onPointerDown={handlePointerDown}>
         <div style={{ position: 'absolute', left: 0, top: 0, width: `${length}px`, borderTop: `${node.strokeWidth || 2}px ${node.strokeStyle || 'solid'} ${node.stroke || node.fill || '#000'}`, transform: `rotate(${angle}deg)`, transformOrigin: 'top left' }} />
         {renderResizeHandles()}
       </div>
@@ -251,7 +251,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
       id={`node-${node.id}`}
       style={styles}
       className={`${outlineClass} group relative`}
-      onMouseDown={handleMouseDown}
+      onPointerDown={handlePointerDown}
       onDoubleClick={handleDoubleClick}
     >
       {/* Frame Title Label on Top Outside Canvas */}
@@ -279,8 +279,8 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
             activeTool={activeTool}
             zoom={zoom}
             onSelectNode={onSelectNode}
-            onMouseDownNode={onMouseDownNode}
-            onMouseDownResize={onMouseDownResize}
+            onPointerDownNode={onPointerDownNode}
+            onPointerDownResize={onPointerDownResize}
             onUpdateNodeText={onUpdateNodeText}
             editingTextId={editingTextId}
             setEditingTextId={setEditingTextId}

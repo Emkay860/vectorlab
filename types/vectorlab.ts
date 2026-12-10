@@ -70,6 +70,8 @@ export interface VectorNode {
   itemSpacing?: number;
   layoutSizingHorizontal?: LayoutSizing;
   layoutSizingVertical?: LayoutSizing;
+  /** Removes a child from its parent's auto-layout flow and positions it manually. */
+  absolutePosition?: boolean;
 
   // Text Specific
   textContent?: string;
